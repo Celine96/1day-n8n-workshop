@@ -1,0 +1,200 @@
+{
+  "name": "1day-n8n-workshop · Instagram 자동 발행",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "instagram-publish",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook 수신",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-images",
+              "leftValue": "={{ $json.body.image_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            },
+            {
+              "id": "check-channel",
+              "leftValue": "={{ $json.body.channel }}",
+              "rightValue": "instagram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "validate-input",
+      "name": "입력값 검증",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 클라이언트 라우팅 — payload.client 값으로 발행 자격 선택\nconst body = $input.first().json.body;\nconst client = (body.client || 'test').toUpperCase();\nconst ig_id = $env[`IG_ID_${client}`];\nconst ig_token = $env[`IG_TOKEN_${client}`];\nif (!ig_id || !ig_token) {\n  throw new Error(`클라이언트 자격이 없습니다: ${client} — .env의 IG_ID_${client} / IG_TOKEN_${client}를 확인하세요.`);\n}\n// 캡션 + 해시태그 결합\nconst tags = (body.hashtags || []).map(h => (h.startsWith('#') ? h : '#' + h)).join(' ');\nconst caption = [body.caption, tags].filter(Boolean).join('\\n\\n');\nreturn [{ json: { ...body, client, ig_id, ig_token, caption } }];\n"
+      },
+      "id": "route-client",
+      "name": "클라이언트 라우팅",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Cloudinary 업로드 → Instagram Graph API 캐러셀 3스텝 발행\n// 사전: .env에 CLOUDINARY_CLOUD_NAME / CLOUDINARY_UPLOAD_PRESET(unsigned) 설정\n//      docker-compose의 NODE_FUNCTION_ALLOW_BUILTIN=* (fs 사용)\nconst item  = $input.first().json;\nconst cloud = $env.CLOUDINARY_CLOUD_NAME;\nconst preset = $env.CLOUDINARY_UPLOAD_PRESET;\nconst GRAPH = 'https://graph.facebook.com/v21.0';\nconst fs = require('fs');\n\n// (1) 각 카드 PNG → Cloudinary 업로드 → 공개 secure_url\nconst urls = [];\nfor (const p of item.image_paths) {\n  const b64 = fs.readFileSync(p, { encoding: 'base64' });\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `https://api.cloudinary.com/v1_1/${cloud}/image/upload`,\n    body: { file: `data:image/png;base64,${b64}`, upload_preset: preset },\n    json: true,\n  });\n  urls.push(res.secure_url);\n}\n\n// (2) 이미지별 캐러셀 아이템 컨테이너\nconst children = [];\nfor (const url of urls) {\n  const r = await this.helpers.httpRequest({\n    method: 'POST', url: `${GRAPH}/${item.ig_id}/media`,\n    qs: { image_url: url, is_carousel_item: true, access_token: item.ig_token },\n    json: true,\n  });\n  children.push(r.id);\n}\n\n// (3) 캐러셀 컨테이너 (캡션 첨부)\nconst carousel = await this.helpers.httpRequest({\n  method: 'POST', url: `${GRAPH}/${item.ig_id}/media`,\n  qs: { media_type: 'CAROUSEL', children: children.join(','), caption: item.caption, access_token: item.ig_token },\n  json: true,\n});\n\n// 컨테이너가 가끔 processing → 짧게 대기\nawait new Promise(r => setTimeout(r, 3000));\n\n// (4) 발행\nconst published = await this.helpers.httpRequest({\n  method: 'POST', url: `${GRAPH}/${item.ig_id}/media_publish`,\n  qs: { creation_id: carousel.id, access_token: item.ig_token },\n  json: true,\n});\n\nreturn [{ json: {\n  status: 'published', client: item.client, content_id: item.content_id || '',\n  media_id: published.id, image_count: urls.length, urls,\n} }];\n"
+      },
+      "id": "publish-carousel",
+      "name": "Cloudinary + Graph API 발행",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "respond-success",
+      "name": "성공 응답",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'error', message: '이미지가 없거나 channel이 instagram이 아닙니다' }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "respond-error",
+      "name": "에러 응답",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        680,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## REXA → 딜 도감 Instagram 자동 발행 (교안 완성형)\n\nWebhook → 검증 → 클라이언트 라우팅 → (Cloudinary 업로드 + Graph API 캐러셀 3스텝) → 응답\n\n### 사용 전 설정\n1. .env: IG_TOKEN_<CLIENT> / IG_ID_<CLIENT> / CLOUDINARY_CLOUD_NAME / CLOUDINARY_UPLOAD_PRESET\n2. docker-compose: 산출물 폴더를 /data/output 으로 마운트\n3. 워크플로 Active 토글 ON\n\n### 테스트\n```\ncurl -X POST http://localhost:5678/webhook/instagram-publish \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"channel\":\"instagram\",\"client\":\"test\",\"type\":\"carousel\",\"content_id\":\"guro_1128_1\",\"caption\":\"테스트 캡션\\n\\n@deal_archive\",\"hashtags\":[\"딜도감\"],\"image_paths\":[\"/data/output/완성_구로구_구로동_1128-1/1x1/01_커버.png\"],\"image_count\":1}'\n```\n단일 이미지는 (2)를 건너뛰고 image_url로 바로 컨테이너 생성하도록 응용하세요.",
+        "height": 420,
+        "width": 420
+      },
+      "id": "note",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook 수신": {
+      "main": [
+        [
+          {
+            "node": "입력값 검증",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "입력값 검증": {
+      "main": [
+        [
+          {
+            "node": "클라이언트 라우팅",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "에러 응답",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "클라이언트 라우팅": {
+      "main": [
+        [
+          {
+            "node": "Cloudinary + Graph API 발행",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudinary + Graph API 발행": {
+      "main": [
+        [
+          {
+            "node": "성공 응답",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "tags": [
+    {
+      "name": "workshop"
+    },
+    {
+      "name": "Instagram"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+# 1day-n8n-workshop — n8n 로컬 셀프호스팅
+# 실행: 이 폴더에서  docker compose up -d
+# 접속: http://localhost:5678  (최초 1회 계정 생성)
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n_workshop
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Asia/Seoul
+      - TZ=Asia/Seoul
+      # 로컬(HTTP)에서 로그인 쿠키 경고 방지
+      - N8N_SECURE_COOKIE=false
+      # Code 노드에서 표준 모듈 사용 허용(이미지 읽기 등). 필요 시 조정.
+      - NODE_FUNCTION_ALLOW_BUILTIN=*
+    env_file:
+      # 클라이언트별 토큰: {{$env.IG_TOKEN_CLIENTA}} 형태로 워크플로에서 참조
+      - ./.env
+    volumes:
+      # 워크플로·자격증명 영속
+      - ./n8n_data:/home/node/.n8n
+      # 카드 PNG를 컨테이너에서 읽기(읽기전용). 호스트 경로는 본인 환경에 맞게 수정.
+      #  · 이 교안 폴더와 같은 위치에 산출물/이 있으면 아래 상대경로 그대로 사용.
+      #  · 다른 드라이브/경로면 절대경로로 교체:
+      #      "C:/Users/User/Desktop/06_개인/6. 마케팅 리뉴얼 (500냥이)/산출물:/data/output:ro"
+      #  · 윈도우 경로는 백슬래시(\) 대신 슬래시(/)를 쓰고, 공백이 있으면 따옴표로 감쌀 것.
+      - "../../산출물:/data/output:ro"

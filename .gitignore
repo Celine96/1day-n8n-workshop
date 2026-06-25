@@ -1,0 +1,12 @@
+node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+output/
+zip_temp/
+*.zip
+
+# 비밀키 — 절대 커밋 금지
+.env
+bundle/.env
+**/.env
+!**/.env.example

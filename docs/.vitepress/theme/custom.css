@@ -1,0 +1,58 @@
+/* ── 딜 도감 톤(다크+골드)을 살짝 가미한 브랜드 컬러 ── */
+:root {
+  --vp-c-brand-1: #b8954f;
+  --vp-c-brand-2: #c8a45c;
+  --vp-c-brand-3: #d9b974;
+  --vp-c-brand-soft: rgba(200, 164, 92, 0.16);
+}
+
+/* 마크다운 표만 대상 (인라인 style이 있는 HTML table은 제외) */
+table:not([style]) {
+  table-layout: fixed;
+  width: 100%;
+}
+
+/* 2컬럼 마크다운 표 */
+table:not([style]):not(:has(th:nth-child(3))) th:nth-child(1),
+table:not([style]):not(:has(th:nth-child(3))) td:nth-child(1) {
+  width: 25%;
+}
+table:not([style]):not(:has(th:nth-child(3))) th:nth-child(2),
+table:not([style]):not(:has(th:nth-child(3))) td:nth-child(2) {
+  width: 75%;
+}
+
+/* 3컬럼 이상 마크다운 표 */
+table:not([style]):has(th:nth-child(3)) th:nth-child(1),
+table:not([style]):has(th:nth-child(3)) td:nth-child(1) {
+  width: 24%;
+  white-space: nowrap;
+}
+
+/* 단계 배지 (본문에서 <span class="step">①</span> 형태로 사용) */
+.step {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 0.2em;
+  text-align: center;
+  border-radius: 999px;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  font-weight: 700;
+}
+
+/* 모바일 반응형: 표 가로 스크롤 */
+@media (max-width: 768px) {
+  .vp-doc table,
+  .vp-doc table[style] {
+    table-layout: auto;
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .vp-doc table th,
+  .vp-doc table td {
+    width: auto !important;
+    min-width: auto !important;
+  }
+}
